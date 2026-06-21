@@ -11,7 +11,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: python3 tools/amalgamate.py
       - run: cp single_header/loxbudget.h loxbudget.h
       - run: sha256sum loxbudget.h > SHA256SUMS
