@@ -47,6 +47,7 @@ int main(void) {
   static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(1, 1, 0) / 4u];
   loxbudget_t b;
   loxguard_t guard;
+  loxbudget_loxguard_ctx_t ctx;
   loxbudget_decision_t d;
   loxbudget_config_t cfg = cfg_();
   loxbudget_op_profile_t p = lockdown_profile_(0);
@@ -55,7 +56,7 @@ int main(void) {
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
   assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
 
-  loxbudget_loxguard_attach(&b, &guard);
+  assert(loxbudget_loxguard_attach(&b, &guard, &ctx) == LOXBUDGET_OK);
   assert(loxbudget_check(&b, 0, &d) == LOXBUDGET_OK);
   assert(d.action == LOXBUDGET_LOCKDOWN);
   assert(guard.pushes == 1u);

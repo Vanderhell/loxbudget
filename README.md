@@ -11,7 +11,7 @@ Tiny no-heap C99 library for embedded firmware: pre-flight checks for embedded o
 [![CMake](https://img.shields.io/badge/build-CMake-informational)](CMakeLists.txt)
 [![No Heap](https://img.shields.io/badge/heap-none-critical)](SPEC.md)
 [![No Floats](https://img.shields.io/badge/floats-none-critical)](SPEC.md)
-[![API Status](https://img.shields.io/badge/api-v1.0.0%20rc1-orange)](releases/v1.0.0-rc1.md)
+[![API Status](https://img.shields.io/badge/api-v1.0.0-brightgreen)](releases/v1.0.0.md)
 [![Security](https://img.shields.io/badge/security-policy-brightgreen)](SECURITY.md)
 [![Coverage](https://codecov.io/gh/Vanderhell/loxbudget/graph/badge.svg)](https://codecov.io/gh/Vanderhell/loxbudget)
 
@@ -55,9 +55,9 @@ Evaluators almost always ask "why not X?". This table is the short, practical an
 
 ## Release status
 
-Current release: `v1.0.0-rc1`
+Current release: `v1.0.0`
 
-The public API is intended to be stable for `v1.0.0`. The RC period is for integration feedback, documentation cleanup, and platform validation. No feature expansion is planned before `v1.0.0`.
+The public API follows semver stability expectations starting with `v1.0.0`. Ongoing work is focused on compatibility, documentation cleanup, and platform validation.
 
 ## Quick start
 
@@ -81,6 +81,8 @@ int main(void) {
 ```
 
 This initializes a budget instance into caller-provided storage, declares one reusable resource, registers an operation profile, and asks the library for a deterministic decision before running the operation.
+
+Use `loxbudget_enter()` and `loxbudget_leave()` when you need an atomic lease around the work itself.
 
 ## Docs
 
@@ -120,15 +122,15 @@ target_link_libraries(your_target PRIVATE loxbudget::loxbudget)
 
 | Area | Status |
 |---|---|
-| GCC host build | verified in CI |
-| Clang host build | verified in CI |
-| ARM Cortex-M0 cross-build | verified in CI |
+| GCC host build | covered in CI |
+| Clang host build | covered in CI |
+| ARM Cortex-M0 cross-build | covered in CI |
 | clang-format | enforced |
 | clang-tidy | enforced |
-| ASan/UBSan | verified |
-| fuzz smoke | verified |
-| single-header build | verified |
-| CMake install/export | verified |
+| ASan/UBSan | covered in CI |
+| fuzz smoke | covered in CI |
+| single-header build | released artifact |
+| CMake install/export | supported |
 | footprint budget | checked |
 
 ## Benchmarks (measured numbers)

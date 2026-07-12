@@ -3,8 +3,6 @@
 #include <stddef.h>
 #include <string.h>
 
-typedef loxbudget_microlog_ctx_t lb_microlog_ctx_t;
-
 static void lb__utoa_(char* out, size_t out_cap, uint32_t v) {
   char tmp[10];
   size_t n = 0;
@@ -35,7 +33,7 @@ static void lb__append_(char* buf, size_t cap, const char* s) {
 }
 
 static void lb__on_decision_(void* user, const loxbudget_decision_t* d, loxbudget_op_id_t op) {
-  lb_microlog_ctx_t* ctx = (lb_microlog_ctx_t*)user;
+  loxbudget_microlog_ctx_t* ctx = (loxbudget_microlog_ctx_t*)user;
   if (ctx == NULL || ctx->log == NULL || d == NULL) { return; }
   if (d->action < ctx->min_action) { return; }
 
@@ -62,10 +60,11 @@ static void lb__on_decision_(void* user, const loxbudget_decision_t* d, loxbudge
   microlog_write(ctx->log, msg);
 }
 
-void loxbudget_microlog_attach(loxbudget_t* budget, microlog_t* log,
-                               loxbudget_action_t min_action_to_log) {
-  static lb_microlog_ctx_t ctx;
-  ctx.log = log;
-  ctx.min_action = min_action_to_log;
-  (void)loxbudget_set_decision_hook(budget, &lb__on_decision_, &ctx);
+loxbudget_status_t loxbudget_microlog_attach(loxbudget_t* budget, microlog_t* log,
+                                             loxbudget_action_t min_action_to_log,
+                                             loxbudget_microlog_ctx_t* ctx) {
+  if (budget == NULL || log == NULL || ctx == NULL) { return LOXBUDGET_ERR_INVALID_ARG; }
+  ctx->log = log;
+  ctx->min_action = min_action_to_log;
+  return loxbudget_set_decision_hook(budget, &lb__on_decision_, ctx);
 }

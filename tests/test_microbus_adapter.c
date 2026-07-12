@@ -50,6 +50,7 @@ int main(void) {
   static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(1, 1, 0) / 4u];
   loxbudget_t b;
   microbus_t bus;
+  loxbudget_microbus_ctx_t ctx;
   loxbudget_decision_t d;
   loxbudget_config_t cfg = cfg_();
   loxbudget_op_profile_t p = deny_profile_(0);
@@ -58,7 +59,7 @@ int main(void) {
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
   assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
 
-  loxbudget_microbus_attach(&b, &bus);
+  assert(loxbudget_microbus_attach(&b, &bus, &ctx) == LOXBUDGET_OK);
   assert(loxbudget_check(&b, 0, &d) == LOXBUDGET_OK);
   assert(d.action == LOXBUDGET_REJECT);
   assert(bus.publishes == 1u);

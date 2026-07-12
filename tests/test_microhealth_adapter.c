@@ -33,10 +33,12 @@ int main(void) {
   static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(1, 1, 0) / 4u];
   loxbudget_t b;
   microhealth_t h;
+  loxbudget_microhealth_ctx_t ctx;
   loxbudget_pressure_thresholds_t t;
   loxbudget_config_t cfg = cfg_();
 
   memset(&h, 0, sizeof(h));
+  memset(&ctx, 0, sizeof(ctx));
   t.elevated_pct = 60;
   t.critical_pct = 80;
   t.survival_pct = 95;
@@ -44,7 +46,7 @@ int main(void) {
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
 
   h.pct = 10;
-  loxbudget_microhealth_attach(&b, &h, &t);
+  assert(loxbudget_microhealth_attach(&b, &h, &t, &ctx) == LOXBUDGET_OK);
   assert(loxbudget_get_pressure(&b) == LOXBUDGET_PRESSURE_NORMAL);
 
   h.pct = 70;

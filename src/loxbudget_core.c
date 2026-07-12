@@ -42,11 +42,14 @@ typedef struct {
 LOXBUDGET_STATIC_ASSERT(sizeof(loxbudget_need_t) == 4, "need size");
 
 typedef struct {
-  uint16_t magic;
+  uint16_t generation;
+  uint16_t cookie;
   uint8_t active;
   uint8_t acquired_pressure;
+  uint8_t acquired_op;
+  uint8_t _pad;
 } loxbudget_lease_slot_t;
-LOXBUDGET_STATIC_ASSERT(sizeof(loxbudget_lease_slot_t) == 4, "lease slot meta");
+LOXBUDGET_STATIC_ASSERT(sizeof(loxbudget_lease_slot_t) == 8, "lease slot meta");
 
 // cppcheck-suppress constParameterPointer
 static loxbudget_resource_t* loxbudget_resources_(loxbudget_t* b) {
@@ -170,8 +173,28 @@ static loxbudget_status_t loxbudget_validate_budget_(const loxbudget_t* budget) 
   return LOXBUDGET_OK;
 }
 
-static uint16_t loxbudget_lease_magic_for_id_(const loxbudget_t* budget, uint8_t id) {
-  return (uint16_t)(budget->lease_magic_base ^ (uint16_t)id);
+static uint32_t loxbudget_init_nonce_(const loxbudget_t* budget) {
+  uint32_t nonce = 0u;
+  if (budget->storage_size >= sizeof(uint32_t)) {
+    memcpy(&nonce, budget->storage + budget->storage_size - sizeof(uint32_t), sizeof(nonce));
+  }
+  return nonce;
+}
+
+static void loxbudget_init_nonce_write_(loxbudget_t* budget, uint32_t nonce) {
+  if (budget->storage_size >= sizeof(uint32_t)) {
+    memcpy(budget->storage + budget->storage_size - sizeof(uint32_t), &nonce, sizeof(nonce));
+  }
+}
+
+static uint16_t loxbudget_lease_cookie_for_(const loxbudget_t* budget, uint16_t generation) {
+  return (uint16_t)(budget->lease_magic_base ^ generation);
+}
+
+static uint16_t loxbudget_lease_generation_next_(uint16_t current) {
+  uint16_t next = (uint16_t)(current + 1u);
+  if (next == 0u) { next = 1u; }
+  return next;
 }
 
 static uint16_t loxbudget_available_u16_(uint16_t limit, uint16_t used, uint16_t reserved) {
@@ -253,6 +276,34 @@ static void loxbudget_critical_exit_(const loxbudget_t* budget) {
     return;
   }
   loxbudget_hal_critical_exit();
+}
+
+static loxbudget_bool_t loxbudget_has_active_lease_for_op_(const loxbudget_t* budget,
+                                                           loxbudget_op_id_t op) {
+  const loxbudget_lease_slot_t* slots = loxbudget_lease_slots_c_(budget);
+  uint8_t i;
+  for (i = 0u; i < budget->max_leases; i++) {
+    if (slots[i].active != 0u && slots[i].acquired_op == op) { return LOXBUDGET_TRUE; }
+  }
+  return LOXBUDGET_FALSE;
+}
+
+static loxbudget_bool_t loxbudget_has_active_lease_for_resource_(const loxbudget_t* budget,
+                                                                 loxbudget_resource_id_t res) {
+  const loxbudget_lease_slot_t* slots = loxbudget_lease_slots_c_(budget);
+  uint8_t i;
+  for (i = 0u; i < budget->max_leases; i++) {
+    if (slots[i].active == 0u) { continue; }
+    {
+      const loxbudget_need_t* list =
+          &loxbudget_needs_c_(budget)[(uint32_t)slots[i].acquired_op * LOXBUDGET_MAX_NEEDS_PER_OP];
+      uint8_t j;
+      for (j = 0u; j < LOXBUDGET_MAX_NEEDS_PER_OP; j++) {
+        if (list[j].amount != 0u && list[j].resource == res) { return LOXBUDGET_TRUE; }
+      }
+    }
+  }
+  return LOXBUDGET_FALSE;
 }
 
 static void loxbudget_audit_record_(loxbudget_t* b, loxbudget_op_id_t op,
@@ -432,9 +483,10 @@ loxbudget_status_t loxbudget_init(loxbudget_t* budget, void* storage, size_t sto
 
   /* Initialize per-instance lease magic base. */
   {
-    uintptr_t addr = (uintptr_t)budget;
-    uint32_t t = loxbudget_hal_now_ms_(budget);
-    budget->lease_magic_base = (uint16_t)((addr ^ (uintptr_t)t) & 0xFFFFu);
+    uint32_t nonce = loxbudget_init_nonce_(budget);
+    nonce = (nonce == 0u || nonce == 0xFFFFFFFFu) ? 1u : (nonce + 1u);
+    loxbudget_init_nonce_write_(budget, nonce);
+    budget->lease_magic_base = (uint16_t)((nonce ^ (nonce >> 16)) & 0xFFFFu);
     if (budget->lease_magic_base == 0u) { budget->lease_magic_base = 0xA5C3u; }
   }
 
@@ -479,6 +531,7 @@ loxbudget_status_t loxbudget_set_decision_hook(loxbudget_t* budget, loxbudget_de
                                                void* user) {
   loxbudget_status_t st = loxbudget_validate_budget_(budget);
   if (st != LOXBUDGET_OK) { return st; }
+  if (fn != NULL && budget->decision_hook != NULL) { return LOXBUDGET_ERR_DUPLICATE; }
   budget->decision_hook = (void (*)(void*, const loxbudget_decision_t*, loxbudget_op_id_t))fn;
   budget->decision_hook_user = user;
   return LOXBUDGET_OK;
@@ -496,6 +549,12 @@ loxbudget_status_t loxbudget_set_rate_limit(loxbudget_t* budget, loxbudget_resou
       LOXBUDGET_RES_CONSUMABLE) {
     return LOXBUDGET_ERR_INVALID_ARG;
   }
+  if (loxbudget_has_active_lease_for_resource_(budget, res) == LOXBUDGET_TRUE) {
+    return LOXBUDGET_ERR_BAD_STATE;
+  }
+#if LOXBUDGET_RATE_IMPL == LOXBUDGET_RATE_IMPL_TOKEN_BUCKET
+  if (limit > 0xFFFFu) { return LOXBUDGET_ERR_INVALID_ARG; }
+#endif
 
   const uint32_t dur = lb__window_duration_ms_(window);
   if (dur == 0u) { return LOXBUDGET_ERR_INVALID_ARG; }
@@ -522,6 +581,9 @@ loxbudget_status_t loxbudget_set_lifetime_limit(loxbudget_t* budget, loxbudget_r
   if ((loxbudget_resource_kind_t)loxbudget_resources_c_(budget)[res].kind !=
       LOXBUDGET_RES_CONSUMABLE) {
     return LOXBUDGET_ERR_INVALID_ARG;
+  }
+  if (loxbudget_has_active_lease_for_resource_(budget, res) == LOXBUDGET_TRUE) {
+    return LOXBUDGET_ERR_BAD_STATE;
   }
   lb__rate_state_t* rs = &lb__rate_state_(budget)[res];
   rs->limit_lifetime = lifetime_max;
@@ -613,7 +675,9 @@ loxbudget_status_t loxbudget_get_burn_rate(const loxbudget_t* budget, loxbudget_
     const uint32_t remaining = rs->limit_lifetime - rs->consumed_lifetime;
     /* remaining / (per_minute per 60000ms) => ms */
     const uint64_t num = (uint64_t)remaining * 60000ull;
-    out->estimated_exhaustion_ms = (uint32_t)(num / (uint64_t)out->per_minute);
+    const uint64_t estimate = num / (uint64_t)out->per_minute;
+    out->estimated_exhaustion_ms =
+        (estimate > (uint64_t)UINT32_MAX) ? UINT32_MAX : (uint32_t)estimate;
   }
   return LOXBUDGET_OK;
 }
@@ -643,6 +707,9 @@ loxbudget_status_t loxbudget_set_resource(loxbudget_t* budget, loxbudget_resourc
   if (st != LOXBUDGET_OK) { return st; }
   if (id >= budget->max_resources) { return LOXBUDGET_ERR_INVALID_ARG; }
   if ((uint8_t)kind > (uint8_t)LOXBUDGET_RES_STATE) { return LOXBUDGET_ERR_INVALID_ARG; }
+  if (loxbudget_has_active_lease_for_resource_(budget, id) == LOXBUDGET_TRUE) {
+    return LOXBUDGET_ERR_BAD_STATE;
+  }
 
   loxbudget_resource_t* r = &loxbudget_resources_(budget)[id];
   r->limit = limit;
@@ -674,6 +741,9 @@ loxbudget_status_t loxbudget_register_op(loxbudget_t* budget,
   }
 
   if (loxbudget_hdr_(budget)->op_cfg[profile->op_id] != 0u) { return LOXBUDGET_ERR_DUPLICATE; }
+  if (loxbudget_has_active_lease_for_op_(budget, profile->op_id) == LOXBUDGET_TRUE) {
+    return LOXBUDGET_ERR_BAD_STATE;
+  }
 
   if (budget->hal_strict != 0u) {
     const uint8_t f = profile->flags;
@@ -714,6 +784,9 @@ loxbudget_status_t loxbudget_op_set_need(loxbudget_t* budget, loxbudget_op_id_t 
   if (amount == 0u) { return LOXBUDGET_ERR_INVALID_ARG; }
   if (loxbudget_hdr_(budget)->op_cfg[op] == 0u) { return LOXBUDGET_ERR_NOT_FOUND; }
   if (loxbudget_hdr_(budget)->res_cfg[resource] == 0u) { return LOXBUDGET_ERR_NOT_FOUND; }
+  if (loxbudget_has_active_lease_for_op_(budget, op) == LOXBUDGET_TRUE) {
+    return LOXBUDGET_ERR_BAD_STATE;
+  }
 
   loxbudget_need_t* list = &loxbudget_needs_(budget)[(uint32_t)op * LOXBUDGET_MAX_NEEDS_PER_OP];
   uint8_t i;
@@ -1053,43 +1126,128 @@ loxbudget_status_t loxbudget_check(loxbudget_t* budget, loxbudget_op_id_t op,
   return LOXBUDGET_OK;
 }
 
-loxbudget_status_t loxbudget_enter(loxbudget_t* budget, loxbudget_op_id_t op,
-                                   loxbudget_lease_t* out_lease) {
-  loxbudget_decision_t d;
-  loxbudget_status_t st = loxbudget_check(budget, op, &d);
-  if (st != LOXBUDGET_OK) { return st; }
-  if (out_lease == NULL) { return LOXBUDGET_ERR_INVALID_ARG; }
-
+static loxbudget_status_t loxbudget_enter_can_commit_(loxbudget_t* budget, loxbudget_op_id_t op,
+                                                      const loxbudget_op_profile_t** out_profile,
+                                                      const loxbudget_need_t** out_list,
+                                                      uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES]) {
   const loxbudget_op_profile_t* p = loxbudget_profile_c_(budget, op);
   if (p == NULL) { return LOXBUDGET_ERR_BAD_STATE; }
 
-  if (d.action != LOXBUDGET_ALLOW_FULL && d.action != LOXBUDGET_ALLOW_DEGRADED) {
-    memset(out_lease, 0, sizeof(*out_lease));
-    return LOXBUDGET_ERR_BAD_STATE;
-  }
-
-  /* Phase A: validate needs again (check is read-only for resources). */
-  const loxbudget_need_t* list =
-      &loxbudget_needs_c_(budget)[(uint32_t)op * LOXBUDGET_MAX_NEEDS_PER_OP];
-  uint8_t i;
-  for (i = 0u; i < LOXBUDGET_MAX_NEEDS_PER_OP; i++) {
-    const loxbudget_need_t n = list[i];
-    if (n.amount == 0u) { continue; }
-    const loxbudget_resource_t* r = &loxbudget_resources_c_(budget)[n.resource];
-    if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_STATE) {
-      if (r->limit == 0u) { return LOXBUDGET_ERR_BAD_STATE; }
-      continue;
-    }
-    if (loxbudget_available_u16_(r->limit, r->used, r->reserved) < n.amount) {
+  if (budget->pressure == (uint8_t)LOXBUDGET_PRESSURE_LOCKDOWN) {
+    if ((p->flags & LOXBUDGET_OPF_LOCKDOWN_PASS) == 0u) {
       return LOXBUDGET_ERR_BAD_STATE;
     }
   }
 
-  /* Lease slot allocation + reservation commit under critical section. */
+  {
+    const uint8_t mapped = loxbudget_mapped_action_(p, budget->pressure);
+    if (mapped == (uint8_t)LOXBUDGET_WAIT || mapped == (uint8_t)LOXBUDGET_REJECT ||
+        mapped == (uint8_t)LOXBUDGET_LOCKDOWN) {
+      return LOXBUDGET_ERR_BAD_STATE;
+    }
+  }
+
+  if ((p->flags & LOXBUDGET_OPF_REQUIRES_BOOT_PROVEN) != 0u) {
+    const loxbudget_bool_t v = loxbudget_hal_boot_proven_(budget);
+    if (v != LOXBUDGET_TRUE) { return LOXBUDGET_ERR_BAD_STATE; }
+  }
+  if ((p->flags & LOXBUDGET_OPF_REQUIRES_VOLTAGE_OK) != 0u) {
+    const loxbudget_bool_t v = loxbudget_hal_voltage_ok_(budget);
+    if (v != LOXBUDGET_TRUE) { return LOXBUDGET_ERR_BAD_STATE; }
+  }
+  if ((p->flags & LOXBUDGET_OPF_REQUIRES_NETWORK_UP) != 0u) {
+    const loxbudget_bool_t v = loxbudget_hal_network_up_(budget);
+    if (v != LOXBUDGET_TRUE) { return LOXBUDGET_ERR_BAD_STATE; }
+  }
+
+  *out_list = &loxbudget_needs_c_(budget)[(uint32_t)op * LOXBUDGET_MAX_NEEDS_PER_OP];
+  memset(need_per_res, 0, (size_t)LOXBUDGET_MAX_RESOURCES * sizeof(uint16_t));
+
+  {
+    uint8_t i;
+    for (i = 0u; i < LOXBUDGET_MAX_NEEDS_PER_OP; i++) {
+      const loxbudget_need_t n = (*out_list)[i];
+      if (n.amount == 0u) { continue; }
+      if (n.resource >= budget->max_resources ||
+          loxbudget_hdr_c_(budget)->res_cfg[n.resource] == 0u) {
+        return LOXBUDGET_ERR_BAD_STATE;
+      }
+
+      {
+        const loxbudget_resource_t* r = &loxbudget_resources_c_(budget)[n.resource];
+        if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_STATE) {
+          if (r->limit == 0u) { return LOXBUDGET_ERR_BAD_STATE; }
+          continue;
+        }
+
+        {
+          uint32_t sum = (uint32_t)need_per_res[n.resource] + (uint32_t)n.amount;
+          if (sum > 0xFFFFu) sum = 0xFFFFu;
+          need_per_res[n.resource] = (uint16_t)sum;
+        }
+
+        if (loxbudget_available_u16_(r->limit, r->used, r->reserved) < n.amount) {
+          return LOXBUDGET_ERR_BAD_STATE;
+        }
+      }
+    }
+
+#if LOXBUDGET_ENABLE_CAUSALITY
+    if (lb__causality_add_scaled_needs_(budget, op, need_per_res,
+                                        (loxbudget_pressure_t)budget->pressure) != 0u) {
+      uint8_t rid;
+      for (rid = 0u; rid < budget->max_resources; rid++) {
+        const uint16_t req = need_per_res[rid];
+        if (req == 0u) continue;
+        if (loxbudget_hdr_c_(budget)->res_cfg[rid] == 0u) continue;
+        {
+          const loxbudget_resource_t* r = &loxbudget_resources_c_(budget)[rid];
+          if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_STATE) {
+            if (r->limit == 0u) { return LOXBUDGET_ERR_BAD_STATE; }
+            continue;
+          }
+          if (loxbudget_available_u16_(r->limit, r->used, r->reserved) < req) {
+            return LOXBUDGET_ERR_BAD_STATE;
+          }
+        }
+      }
+    }
+#endif
+  }
+
+  *out_profile = p;
+  return LOXBUDGET_OK;
+}
+
+loxbudget_status_t loxbudget_enter(loxbudget_t* budget, loxbudget_op_id_t op,
+                                   loxbudget_lease_t* out_lease) {
+  const loxbudget_op_profile_t* p = NULL;
+  const loxbudget_need_t* list = NULL;
+  uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES];
+  loxbudget_status_t st = loxbudget_validate_budget_(budget);
+  if (st != LOXBUDGET_OK) { return st; }
+  if (out_lease == NULL) { return LOXBUDGET_ERR_INVALID_ARG; }
+
+  st = loxbudget_enter_can_commit_(budget, op, &p, &list, need_per_res);
+  if (st != LOXBUDGET_OK) {
+    memset(out_lease, 0, sizeof(*out_lease));
+    return st;
+  }
+
+  loxbudget_resource_t resource_backup[LOXBUDGET_MAX_RESOURCES];
+  memcpy(resource_backup, loxbudget_resources_(budget),
+         (size_t)budget->max_resources * sizeof(loxbudget_resource_t));
+#if LOXBUDGET_ENABLE_RATE_WINDOWS
+  lb__rate_state_t rate_backup[LOXBUDGET_MAX_RESOURCES];
+  memcpy(rate_backup, lb__rate_state_(budget),
+         (size_t)budget->max_resources * sizeof(lb__rate_state_t));
+#endif
+
   loxbudget_critical_enter_(budget);
   {
     loxbudget_lease_slot_t* slots = loxbudget_lease_slots_(budget);
     uint8_t slot_id = 0xFFu;
+    uint8_t i;
     for (i = 0u; i < budget->max_leases; i++) {
       if (slots[i].active == 0u) {
         slot_id = i;
@@ -1098,49 +1256,81 @@ loxbudget_status_t loxbudget_enter(loxbudget_t* budget, loxbudget_op_id_t op,
     }
     if (slot_id == 0xFFu) {
       loxbudget_critical_exit_(budget);
+      memset(out_lease, 0, sizeof(*out_lease));
       return LOXBUDGET_ERR_NO_SPACE;
     }
 
     /* Apply all mutations. */
-    for (i = 0u; i < LOXBUDGET_MAX_NEEDS_PER_OP; i++) {
-      const loxbudget_need_t n = list[i];
-      if (n.amount == 0u) { continue; }
-      loxbudget_resource_t* r = &loxbudget_resources_(budget)[n.resource];
-      if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_REUSABLE) {
-        r->reserved = (uint16_t)(r->reserved + n.amount);
-        if (r->reserved > r->high_watermark) { r->high_watermark = r->reserved; }
-      } else if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_CONSUMABLE) {
-        r->used = (uint16_t)(r->used + n.amount);
-        if (r->used > r->high_watermark) { r->high_watermark = r->used; }
+    {
+      const uint32_t now_ms = loxbudget_hal_now_ms_(budget);
+      uint8_t i2;
+      for (i2 = 0u; i2 < LOXBUDGET_MAX_NEEDS_PER_OP; i2++) {
+        const loxbudget_need_t n = list[i2];
+        if (n.amount == 0u) { continue; }
+        loxbudget_resource_t* r = &loxbudget_resources_(budget)[n.resource];
+        if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_REUSABLE) {
+          r->reserved = (uint16_t)(r->reserved + n.amount);
+          if (r->reserved > r->high_watermark) { r->high_watermark = r->reserved; }
+        } else if ((loxbudget_resource_kind_t)r->kind == LOXBUDGET_RES_CONSUMABLE) {
+          r->used = (uint16_t)(r->used + n.amount);
+          if (r->used > r->high_watermark) { r->high_watermark = r->used; }
 
 #if LOXBUDGET_ENABLE_RATE_WINDOWS
-        if ((p->flags & LOXBUDGET_OPF_BYPASS_RATE_LIMIT) == 0u) {
-          lb__rate_state_t* rs = &lb__rate_state_(budget)[n.resource];
-          const uint32_t now_ms = loxbudget_hal_now_ms_(budget);
-          uint8_t wi;
-          for (wi = 0u; wi < 4u; wi++) {
-            lb__rate_commit_(&rs->windows[wi], now_ms, (uint32_t)n.amount);
+          if ((p->flags & LOXBUDGET_OPF_BYPASS_RATE_LIMIT) == 0u) {
+            lb__rate_state_t* rs = &lb__rate_state_(budget)[n.resource];
+            if (rs->limit_lifetime != 0u) {
+              if (rs->consumed_lifetime > rs->limit_lifetime ||
+                  (uint32_t)n.amount > (rs->limit_lifetime - rs->consumed_lifetime)) {
+                memcpy(loxbudget_resources_(budget), resource_backup,
+                       (size_t)budget->max_resources * sizeof(loxbudget_resource_t));
+                memcpy(lb__rate_state_(budget), rate_backup,
+                       (size_t)budget->max_resources * sizeof(lb__rate_state_t));
+                loxbudget_critical_exit_(budget);
+                memset(out_lease, 0, sizeof(*out_lease));
+                return LOXBUDGET_ERR_BAD_STATE;
+              }
+            }
+            {
+              uint8_t wi;
+              for (wi = 0u; wi < 4u; wi++) {
+                if (lb__rate_roll_and_check_(&rs->windows[wi], now_ms, (uint32_t)n.amount) ==
+                    LOXBUDGET_FALSE) {
+                  memcpy(loxbudget_resources_(budget), resource_backup,
+                         (size_t)budget->max_resources * sizeof(loxbudget_resource_t));
+                  memcpy(lb__rate_state_(budget), rate_backup,
+                         (size_t)budget->max_resources * sizeof(lb__rate_state_t));
+                  loxbudget_critical_exit_(budget);
+                  memset(out_lease, 0, sizeof(*out_lease));
+                  return LOXBUDGET_ERR_BAD_STATE;
+                }
+              }
+            }
+            if (0xFFFFFFFFu - rs->consumed_lifetime < (uint32_t)n.amount) {
+              rs->consumed_lifetime = 0xFFFFFFFFu;
+            } else {
+              rs->consumed_lifetime += (uint32_t)n.amount;
+            }
           }
-          if (0xFFFFFFFFu - rs->consumed_lifetime < (uint32_t)n.amount) {
-            rs->consumed_lifetime = 0xFFFFFFFFu;
-          } else {
-            rs->consumed_lifetime += (uint32_t)n.amount;
-          }
-        }
 #endif
+        }
       }
     }
 
     slots[slot_id].active = 1u;
-    slots[slot_id].magic = loxbudget_lease_magic_for_id_(budget, slot_id);
+    slots[slot_id].generation = loxbudget_lease_generation_next_(slots[slot_id].generation);
+    slots[slot_id].cookie = loxbudget_lease_cookie_for_(budget, slots[slot_id].generation);
     slots[slot_id].acquired_pressure = budget->pressure;
+    slots[slot_id].acquired_op = op;
+    slots[slot_id]._pad = 0u;
 
     out_lease->acquired_at_ms = loxbudget_hal_now_ms_(budget);
-    out_lease->magic = slots[slot_id].magic;
+    out_lease->magic = slots[slot_id].cookie;
     out_lease->id = slot_id;
     out_lease->op = op;
   }
   loxbudget_critical_exit_(budget);
+  budget->total_decisions++;
+  budget->total_grants++;
   return LOXBUDGET_OK;
 }
 
@@ -1148,23 +1338,18 @@ loxbudget_status_t loxbudget_leave(loxbudget_t* budget, loxbudget_lease_t lease)
   loxbudget_status_t st = loxbudget_validate_budget_(budget);
   if (st != LOXBUDGET_OK) { return st; }
   if (lease.id >= budget->max_leases) { return LOXBUDGET_ERR_INVALID_ARG; }
-  if (lease.magic != loxbudget_lease_magic_for_id_(budget, lease.id)) {
-    return LOXBUDGET_ERR_BAD_STATE;
-  }
-
-  const loxbudget_op_profile_t* p = loxbudget_profile_c_(budget, lease.op);
-  if (p == NULL) { return LOXBUDGET_ERR_BAD_STATE; }
 
   loxbudget_critical_enter_(budget);
   {
     loxbudget_lease_slot_t* slots = loxbudget_lease_slots_(budget);
-    if (slots[lease.id].active == 0u || slots[lease.id].magic != lease.magic) {
+    if (slots[lease.id].active == 0u || slots[lease.id].cookie != lease.magic ||
+        slots[lease.id].acquired_op != lease.op) {
       loxbudget_critical_exit_(budget);
       return LOXBUDGET_ERR_BAD_STATE;
     }
 
     const loxbudget_need_t* list =
-        &loxbudget_needs_c_(budget)[(uint32_t)lease.op * LOXBUDGET_MAX_NEEDS_PER_OP];
+        &loxbudget_needs_c_(budget)[(uint32_t)slots[lease.id].acquired_op * LOXBUDGET_MAX_NEEDS_PER_OP];
     uint8_t i;
     for (i = 0u; i < LOXBUDGET_MAX_NEEDS_PER_OP; i++) {
       const loxbudget_need_t n = list[i];
@@ -1180,10 +1365,10 @@ loxbudget_status_t loxbudget_leave(loxbudget_t* budget, loxbudget_lease_t lease)
     }
 
     slots[lease.id].active = 0u;
-    slots[lease.id].magic = 0u;
+    slots[lease.id].acquired_pressure = 0u;
+    slots[lease.id].acquired_op = 0u;
   }
   loxbudget_critical_exit_(budget);
-  (void)p;
   return LOXBUDGET_OK;
 }
 
@@ -1193,16 +1378,15 @@ loxbudget_status_t loxbudget_yield_check(loxbudget_t* budget, loxbudget_lease_t 
   loxbudget_status_t st = loxbudget_validate_budget_(budget);
   if (st != LOXBUDGET_OK || out == NULL) { return (out == NULL) ? LOXBUDGET_ERR_INVALID_ARG : st; }
   if (lease.id >= budget->max_leases) { return LOXBUDGET_ERR_INVALID_ARG; }
-  if (lease.magic != loxbudget_lease_magic_for_id_(budget, lease.id)) {
-    return LOXBUDGET_ERR_BAD_STATE;
-  }
-  if (loxbudget_profile_c_(budget, lease.op) == NULL) { return LOXBUDGET_ERR_BAD_STATE; }
 
   {
     const loxbudget_lease_slot_t* slots = loxbudget_lease_slots_c_(budget);
-    if (slots[lease.id].active == 0u || slots[lease.id].magic != lease.magic) {
+    if (slots[lease.id].active == 0u || slots[lease.id].cookie != lease.magic ||
+        slots[lease.id].acquired_op != lease.op) {
       return LOXBUDGET_ERR_BAD_STATE;
     }
+    const loxbudget_op_profile_t* p = loxbudget_profile_c_(budget, slots[lease.id].acquired_op);
+    if (p == NULL) { return LOXBUDGET_ERR_BAD_STATE; }
 
     const uint8_t prev = slots[lease.id].acquired_pressure;
     const uint8_t cur = budget->pressure;
@@ -1216,7 +1400,6 @@ loxbudget_status_t loxbudget_yield_check(loxbudget_t* budget, loxbudget_lease_t 
 
     /* Abort hint: if pressure-mapped action is no longer an allow. */
     {
-      const loxbudget_op_profile_t* p = loxbudget_profile_c_(budget, lease.op);
       const uint8_t a = loxbudget_mapped_action_(p, cur);
       if (cur == (uint8_t)LOXBUDGET_PRESSURE_LOCKDOWN &&
           (p->flags & LOXBUDGET_OPF_LOCKDOWN_PASS) == 0u) {

@@ -20,3 +20,5 @@ single_header/
 *.suo
 *.swp
 *.tmp
+/build-wsl
+/prompts

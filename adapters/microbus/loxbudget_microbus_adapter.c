@@ -1,11 +1,7 @@
 #include "loxbudget_microbus_adapter.h"
 
-typedef struct {
-  microbus_t* bus;
-} lb__mb_ctx_t;
-
 static void lb__mb_on_decision_(void* user, const loxbudget_decision_t* d, loxbudget_op_id_t op) {
-  lb__mb_ctx_t* ctx = (lb__mb_ctx_t*)user;
+  loxbudget_microbus_ctx_t* ctx = (loxbudget_microbus_ctx_t*)user;
   if (ctx == NULL || ctx->bus == NULL || d == NULL) return;
 
   if (d->action == LOXBUDGET_REJECT) {
@@ -17,10 +13,11 @@ static void lb__mb_on_decision_(void* user, const loxbudget_decision_t* d, loxbu
   }
 }
 
-void loxbudget_microbus_attach(loxbudget_t* budget, microbus_t* bus) {
-  static lb__mb_ctx_t ctx;
-  ctx.bus = bus;
-  (void)loxbudget_set_decision_hook(budget, &lb__mb_on_decision_, &ctx);
+loxbudget_status_t loxbudget_microbus_attach(loxbudget_t* budget, microbus_t* bus,
+                                             loxbudget_microbus_ctx_t* ctx) {
+  if (budget == NULL || bus == NULL || ctx == NULL) { return LOXBUDGET_ERR_INVALID_ARG; }
+  ctx->bus = bus;
+  return loxbudget_set_decision_hook(budget, &lb__mb_on_decision_, ctx);
 }
 
 loxbudget_status_t loxbudget_microbus_set_pressure(loxbudget_t* budget, microbus_t* bus,

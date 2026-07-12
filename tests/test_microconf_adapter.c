@@ -65,6 +65,9 @@ int main(void) {
   const loxbudget_microconf_need_t needs[] = {
       {.op_id = 0, .resource_id = 0, .amount = 1},
   };
+  const loxbudget_microconf_need_t bad_needs[] = {
+      {.op_id = 1, .resource_id = 99, .amount = 1},
+  };
 
   memset(&conf, 0, sizeof(conf));
   conf.rs = rs;
@@ -77,6 +80,12 @@ int main(void) {
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
   assert(loxbudget_microconf_load(&b, &conf) == LOXBUDGET_OK);
 
+  assert(loxbudget_check(&b, 0, &d) == LOXBUDGET_OK);
+  assert(d.action == LOXBUDGET_ALLOW_FULL);
+
+  conf.needs = bad_needs;
+  conf.needs_n = 1;
+  assert(loxbudget_microconf_load(&b, &conf) == LOXBUDGET_ERR_INVALID_ARG);
   assert(loxbudget_check(&b, 0, &d) == LOXBUDGET_OK);
   assert(d.action == LOXBUDGET_ALLOW_FULL);
 

@@ -18,6 +18,13 @@ typedef struct {
   uint8_t reason;
 } loxbudget_nvlog_record_t;
 
-void loxbudget_nvlog_attach(loxbudget_t* budget, nvlog_t* log, uint8_t min_severity);
+typedef struct {
+  loxbudget_t* budget;
+  nvlog_t* log;
+  uint8_t min_severity;
+} loxbudget_nvlog_ctx_t;
+
+loxbudget_status_t loxbudget_nvlog_attach(loxbudget_t* budget, nvlog_t* log,
+                                          uint8_t min_severity, loxbudget_nvlog_ctx_t* ctx);
 
 #endif

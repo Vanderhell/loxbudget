@@ -4,7 +4,7 @@
 
 `v1.0.0` is released.
 
-The next planned development line is `v1.1.0`. The intent is to keep the `v1.0.x` API stable while collecting stronger real-hardware evidence and deciding whether causality work is ready to graduate from planned work into shipped functionality.
+The next planned development line is `v1.1.0`. The intent is to keep the `v1.0.x` API stable while collecting stronger real-hardware evidence, tightening validation, and extending optional features in a controlled way.
 
 ## `v1.1.0` priorities
 
@@ -20,10 +20,10 @@ The next planned development line is `v1.1.0`. The intent is to keep the `v1.0.x
 - Keep single-header, host, cross-build, and coverage paths green while tightening any flaky checks.
 - Expand downstream-consumer validation around installed CMake package usage.
 
-### 3. Feature decision for causality
+### 3. Optional feature scope
 
-- Decide whether `v1.1.0` should stay focused on polish/evidence or formally include causality work.
-- If causality ships, document exact scope, constraints, and migration impact before tagging a release candidate.
+- Decide which optional features need additional runtime evidence or API polish before they are promoted further.
+- Document exact scope, constraints, and migration impact before tagging a release candidate.
 
 ## Release rules for the next cycle
 

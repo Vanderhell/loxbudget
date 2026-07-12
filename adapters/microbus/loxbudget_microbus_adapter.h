@@ -14,7 +14,12 @@ typedef enum {
   LOXBUDGET_MICROBUS_LOCKDOWN_ENTERED = 3
 } loxbudget_microbus_event_t;
 
-void loxbudget_microbus_attach(loxbudget_t* budget, microbus_t* bus);
+typedef struct {
+  microbus_t* bus;
+} loxbudget_microbus_ctx_t;
+
+loxbudget_status_t loxbudget_microbus_attach(loxbudget_t* budget, microbus_t* bus,
+                                             loxbudget_microbus_ctx_t* ctx);
 
 /* Convenience wrapper for emitting PRESSURE_CHANGED via microbus. */
 loxbudget_status_t loxbudget_microbus_set_pressure(loxbudget_t* budget, microbus_t* bus,

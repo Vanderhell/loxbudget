@@ -19,6 +19,12 @@ typedef struct {
   uint8_t reason;
 } loxbudget_loxguard_record_t;
 
-void loxbudget_loxguard_attach(loxbudget_t* budget, loxguard_t* guard);
+typedef struct {
+  loxbudget_t* budget;
+  loxguard_t* guard;
+} loxbudget_loxguard_ctx_t;
+
+loxbudget_status_t loxbudget_loxguard_attach(loxbudget_t* budget, loxguard_t* guard,
+                                             loxbudget_loxguard_ctx_t* ctx);
 
 #endif

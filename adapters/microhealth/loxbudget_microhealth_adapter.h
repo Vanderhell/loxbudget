@@ -19,7 +19,14 @@ typedef struct {
   uint16_t survival_pct;
 } loxbudget_pressure_thresholds_t;
 
-void loxbudget_microhealth_attach(loxbudget_t* budget, microhealth_t* health,
-                                  const loxbudget_pressure_thresholds_t* t);
+typedef struct {
+  loxbudget_t* budget;
+  microhealth_t* health;
+  loxbudget_pressure_thresholds_t thresholds;
+} loxbudget_microhealth_ctx_t;
+
+loxbudget_status_t loxbudget_microhealth_attach(loxbudget_t* budget, microhealth_t* health,
+                                                const loxbudget_pressure_thresholds_t* t,
+                                                loxbudget_microhealth_ctx_t* ctx);
 
 #endif

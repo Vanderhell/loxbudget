@@ -2,8 +2,8 @@
 
 **Pre-flight checks, learned budgets, and survival decisions for embedded C operations.**
 
-> **Version**: 2.0 (post-review revision)
-> **Status**: Specification frozen for V0.1 implementation.
+> **Version**: 2.0 (historical spec snapshot)
+> **Status**: Original V0.1 specification; kept for reference alongside the current implementation.
 > **Changes from v1**: see [Appendix C — Changelog](#appendix-c--changelog-from-v1).
 
 ---
@@ -1402,7 +1402,7 @@ void loxbudget_loxguard_attach(loxbudget_t *budget,
 
 ## 17. Causality Tracking (V1.1)
 
-> **Status**: not in MVP. Planned for V1.1 after V1.0 sees production use.
+> **Status**: optional feature in the current implementation; originally introduced after the V0.1 core.
 
 ### Purpose
 

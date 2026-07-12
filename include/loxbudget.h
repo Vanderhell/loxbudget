@@ -203,6 +203,7 @@ LOXBUDGET_STATIC_ASSERT(sizeof(loxbudget_op_profile_t) == 8, "loxbudget_op_profi
 
 typedef struct {
   uint32_t acquired_at_ms;
+  /* `magic` is an acquisition cookie; `id` and `op` must match the stored lease record. */
   uint16_t magic;
   uint8_t id;
   uint8_t op;

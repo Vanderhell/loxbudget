@@ -242,6 +242,12 @@ static loxbudget_op_profile_t profile_allow_(loxbudget_op_id_t op_id) {
   return p;
 }
 
+static void test_hook_sink_(void* user, const loxbudget_decision_t* d, loxbudget_op_id_t op) {
+  (void)user;
+  (void)d;
+  (void)op;
+}
+
 static void test_check_allow_full(void) {
   loxbudget_t b;
   loxbudget_config_t cfg = cfg_default_();
@@ -549,6 +555,176 @@ static void test_max_concurrent_leases(void) {
   assert(loxbudget_enter(&b, 0, &l1) == LOXBUDGET_OK);
   assert(loxbudget_enter(&b, 0, &l2) == LOXBUDGET_ERR_NO_SPACE);
   assert(loxbudget_leave(&b, l1) == LOXBUDGET_OK);
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_config_mutation_rejected_with_active_lease(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_lease_t lease;
+  loxbudget_op_profile_t p = profile_allow_(0);
+
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+  assert(loxbudget_enter(&b, 0, &lease) == LOXBUDGET_OK);
+
+  assert(loxbudget_set_resource(&b, 0, 11, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_ERR_BAD_STATE);
+  assert(loxbudget_op_set_need(&b, 0, 0, 2) == LOXBUDGET_ERR_BAD_STATE);
+#if LOXBUDGET_ENABLE_RATE_WINDOWS
+  assert(loxbudget_set_rate_limit(&b, 0, LOXBUDGET_WINDOW_MINUTE, 1) == LOXBUDGET_ERR_BAD_STATE);
+  assert(loxbudget_set_lifetime_limit(&b, 0, 1) == LOXBUDGET_ERR_BAD_STATE);
+#endif
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_ERR_DUPLICATE);
+
+  assert(loxbudget_leave(&b, lease) == LOXBUDGET_OK);
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_decision_hook_duplicate_and_detach(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_decision_t d;
+  loxbudget_op_profile_t p = profile_allow_(0);
+
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+
+  assert(loxbudget_set_decision_hook(&b, &test_hook_sink_, NULL) == LOXBUDGET_OK);
+  assert(loxbudget_set_decision_hook(&b, &test_hook_sink_, NULL) == LOXBUDGET_ERR_DUPLICATE);
+  assert(loxbudget_set_decision_hook(&b, NULL, NULL) == LOXBUDGET_OK);
+  assert(loxbudget_check(&b, 0, &d) == LOXBUDGET_OK);
+  assert(d.action == LOXBUDGET_ALLOW_FULL);
+
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_enter_null_out_lease_no_side_effects(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_snapshot_t before, after;
+  loxbudget_op_profile_t p = profile_allow_(0);
+
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+  assert(loxbudget_snapshot(&b, &before) == LOXBUDGET_OK);
+
+  assert(loxbudget_enter(&b, 0, NULL) == LOXBUDGET_ERR_INVALID_ARG);
+  assert(loxbudget_snapshot(&b, &after) == LOXBUDGET_OK);
+
+  assert(after.total_decisions == before.total_decisions);
+  assert(after.total_grants == before.total_grants);
+  assert(after.total_denials == before.total_denials);
+  assert(after.total_degradations == before.total_degradations);
+  assert(after.active_lease_count == before.active_lease_count);
+
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_enter_no_space_not_counted_as_grant(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_snapshot_t snap;
+  loxbudget_lease_t l1, l2;
+  loxbudget_op_profile_t p = profile_allow_(0);
+
+  cfg.max_concurrent_leases = 1;
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+
+  assert(loxbudget_snapshot(&b, &snap) == LOXBUDGET_OK);
+  assert(snap.total_grants == 0u);
+
+  assert(loxbudget_enter(&b, 0, &l1) == LOXBUDGET_OK);
+  assert(loxbudget_snapshot(&b, &snap) == LOXBUDGET_OK);
+  assert(snap.total_grants == 1u);
+
+  assert(loxbudget_enter(&b, 0, &l2) == LOXBUDGET_ERR_NO_SPACE);
+  assert(loxbudget_snapshot(&b, &snap) == LOXBUDGET_OK);
+  assert(snap.total_grants == 1u);
+  assert(snap.active_lease_count == 1u);
+
+  assert(loxbudget_leave(&b, l1) == LOXBUDGET_OK);
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_tampered_lease_op_rejected(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_lease_t lease, tampered;
+  loxbudget_op_profile_t p0 = profile_allow_(0);
+  loxbudget_op_profile_t p1 = profile_allow_(1);
+
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p0) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p1) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 1, 0, 1) == LOXBUDGET_OK);
+
+  assert(loxbudget_enter(&b, 0, &lease) == LOXBUDGET_OK);
+  tampered = lease;
+  tampered.op = 1u;
+  assert(loxbudget_leave(&b, tampered) == LOXBUDGET_ERR_BAD_STATE);
+  assert(loxbudget_leave(&b, lease) == LOXBUDGET_OK);
+
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_stale_copied_lease_rejected_after_reuse(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_lease_t lease1, lease2, stale;
+  loxbudget_op_profile_t p = profile_allow_(0);
+
+  cfg.max_concurrent_leases = 1;
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+
+  assert(loxbudget_enter(&b, 0, &lease1) == LOXBUDGET_OK);
+  stale = lease1;
+  assert(loxbudget_leave(&b, lease1) == LOXBUDGET_OK);
+  assert(loxbudget_enter(&b, 0, &lease2) == LOXBUDGET_OK);
+  assert(loxbudget_leave(&b, stale) == LOXBUDGET_ERR_BAD_STATE);
+  assert(loxbudget_leave(&b, lease2) == LOXBUDGET_OK);
+
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_reinit_invalidates_old_lease(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_lease_t lease;
+  loxbudget_op_profile_t p = profile_allow_(0);
+
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+  assert(loxbudget_enter(&b, 0, &lease) == LOXBUDGET_OK);
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
+  assert(loxbudget_leave(&b, lease) == LOXBUDGET_ERR_BAD_STATE);
   assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
 }
 
@@ -960,6 +1136,13 @@ int main(void) {
   test_double_leave_detected();
   test_lease_magic_per_instance();
   test_max_concurrent_leases();
+  test_config_mutation_rejected_with_active_lease();
+  test_decision_hook_duplicate_and_detach();
+  test_enter_null_out_lease_no_side_effects();
+  test_enter_no_space_not_counted_as_grant();
+  test_tampered_lease_op_rejected();
+  test_stale_copied_lease_rejected_after_reuse();
+  test_reinit_invalidates_old_lease();
 #if LOXBUDGET_ENABLE_AUDIT_TRAIL
   test_audit_basic();
 #endif

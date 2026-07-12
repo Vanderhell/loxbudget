@@ -15,6 +15,7 @@
 Generate `single_header/loxbudget.h`:
 
 - `python3 tools/amalgamate.py`
+- On Windows, `py -3 tools/amalgamate.py` is the usual equivalent.
 
 Then compile with `-I./single_header` and define `LOXBUDGET_IMPLEMENTATION` in exactly one translation unit.
 
