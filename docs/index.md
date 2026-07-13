@@ -3,7 +3,7 @@
 This folder contains user-facing documentation for `loxbudget`.
 
 Current line: `Unreleased`.
-Historical snapshots: `releases/v1.0.0-rc1.md` and `releases/v1.0.0.md`.
+Historical snapshots: `releases/v1.0.1.md`, `releases/v1.0.0.md`, and `releases/v1.0.0-rc1.md`.
 
 ## Contents
 

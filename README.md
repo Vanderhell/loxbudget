@@ -11,7 +11,7 @@ Tiny no-heap C99 library for embedded firmware: pre-flight checks for embedded o
 [![CMake](https://img.shields.io/badge/build-CMake-informational)](CMakeLists.txt)
 [![No Heap](https://img.shields.io/badge/heap-none-critical)](SPEC.md)
 [![No Floats](https://img.shields.io/badge/floats-none-critical)](SPEC.md)
-[![Release Snapshot](https://img.shields.io/badge/release%20snapshot-v1.0.0-blue)](releases/v1.0.0.md)
+[![Release Snapshot](https://img.shields.io/badge/release%20snapshot-v1.0.1-blue)](releases/v1.0.1.md)
 [![Security](https://img.shields.io/badge/security-policy-brightgreen)](SECURITY.md)
 [![Coverage](https://codecov.io/gh/Vanderhell/loxbudget/graph/badge.svg)](https://codecov.io/gh/Vanderhell/loxbudget)
 
@@ -57,10 +57,11 @@ Evaluators almost always ask "why not X?". This table is the short, practical an
 
 Current development line: `Unreleased`
 
-Historical release: `v1.0.0`
+Historical release: `v1.0.1`
 
 Historical release notes:
 
+- `v1.0.1` is the current tagged release snapshot.
 - `v1.0.0-rc1` is a historical release-candidate snapshot.
 - `v1.0.0` is the historical first stable release snapshot.
 
@@ -98,7 +99,7 @@ Use `loxbudget_enter()` and `loxbudget_leave()` when you need an atomic lease ar
 - Getting started: `docs/getting_started.md`
 - MISRA notes: `docs/misra.md`
 - Handoff/release notes: `docs/handoff.md`
-- Release notes: `releases/v1.0.0-rc1.md`, `releases/v1.0.0.md`
+- Release notes: `releases/v1.0.1.md`, `releases/v1.0.0.md`, `releases/v1.0.0-rc1.md`
 - Roadmap: `ROADMAP.md`
 
 ## Build And Verify

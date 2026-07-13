@@ -12,15 +12,20 @@ Status note:
 
 ## [Unreleased]
 
+No unreleased changes yet.
+
+## [1.0.1] - 2026-07-13
+
 ### Added
 
-- Post-release roadmap for the `v1.1.0` development cycle.
+- Release snapshot and release notes for the `v1.0.1` tag.
 
 ### Changed
 
-- Tightened CI and release-handoff documentation for downstream consumers.
-- Added CMake install/export support and `ctest` registration for packaged verification.
-- Split historical release notes from the current `Unreleased` documentation line.
+- Clarified the current `Unreleased` line versus historical release snapshots in the README and docs.
+- Added release-focused documentation for handoff, test scope, evidence mapping, and cookbook-style usage notes.
+- Fixed rate-window accounting and cross-build warning regressions in `src/loxbudget_core.c`.
+- Hardened the microhealth adapter/test contract and aligned clang-format / cppcheck wrapping.
 
 ## [1.0.0] - 2026-05-15
 
