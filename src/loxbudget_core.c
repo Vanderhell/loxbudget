@@ -181,6 +181,7 @@ static uint32_t loxbudget_init_nonce_(const loxbudget_t* budget) {
   return nonce;
 }
 
+/* cppcheck-suppress constParameterPointer */
 static void loxbudget_init_nonce_write_(loxbudget_t* budget, uint32_t nonce) {
   if (budget->storage_size >= sizeof(uint32_t)) {
     memcpy(budget->storage + budget->storage_size - sizeof(uint32_t), &nonce, sizeof(nonce));
@@ -1098,10 +1099,11 @@ loxbudget_status_t loxbudget_check(loxbudget_t* budget, loxbudget_op_id_t op,
   return LOXBUDGET_OK;
 }
 
-static loxbudget_status_t loxbudget_enter_can_commit_(const loxbudget_t* budget, loxbudget_op_id_t op,
-                                                      const loxbudget_op_profile_t** out_profile,
-                                                      const loxbudget_need_t** out_list,
-                                                      uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES]) {
+static loxbudget_status_t
+loxbudget_enter_can_commit_(const loxbudget_t* budget, loxbudget_op_id_t op,
+                            const loxbudget_op_profile_t** out_profile,
+                            const loxbudget_need_t** out_list,
+                            uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES]) {
   const loxbudget_op_profile_t* p = loxbudget_profile_c_(budget, op);
   if (p == NULL) { return LOXBUDGET_ERR_BAD_STATE; }
 
@@ -1321,7 +1323,8 @@ loxbudget_status_t loxbudget_leave(loxbudget_t* budget, loxbudget_lease_t lease)
     }
 
     const loxbudget_need_t* list =
-        &loxbudget_needs_c_(budget)[(uint32_t)slots[lease.id].acquired_op * LOXBUDGET_MAX_NEEDS_PER_OP];
+        &loxbudget_needs_c_(budget)[(uint32_t)slots[lease.id].acquired_op *
+                                    LOXBUDGET_MAX_NEEDS_PER_OP];
     uint8_t i;
     for (i = 0u; i < LOXBUDGET_MAX_NEEDS_PER_OP; i++) {
       const loxbudget_need_t n = list[i];

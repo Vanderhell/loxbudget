@@ -104,7 +104,7 @@ static void test_set_resource_basic(void) {
 
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
 
-  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_CONSUMABLE) == LOXBUDGET_OK);
   assert(loxbudget_set_resource(&b, 1, 1, LOXBUDGET_RES_STATE) == LOXBUDGET_OK);
 
   memset(&p, 0, sizeof(p));
@@ -152,7 +152,7 @@ static void test_op_set_need_limit(void) {
   loxbudget_op_profile_t p;
 
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
-  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_CONSUMABLE) == LOXBUDGET_OK);
   assert(loxbudget_set_resource(&b, 1, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
   assert(loxbudget_set_resource(&b, 2, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
   assert(loxbudget_set_resource(&b, 3, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
@@ -566,7 +566,7 @@ static void test_config_mutation_rejected_with_active_lease(void) {
   loxbudget_op_profile_t p = profile_allow_(0);
 
   assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
-  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) == LOXBUDGET_OK);
+  assert(loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_CONSUMABLE) == LOXBUDGET_OK);
   assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
   assert(loxbudget_op_set_need(&b, 0, 0, 1) == LOXBUDGET_OK);
   assert(loxbudget_enter(&b, 0, &lease) == LOXBUDGET_OK);
