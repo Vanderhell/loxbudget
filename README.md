@@ -11,7 +11,7 @@ Tiny no-heap C99 library for embedded firmware: pre-flight checks for embedded o
 [![CMake](https://img.shields.io/badge/build-CMake-informational)](CMakeLists.txt)
 [![No Heap](https://img.shields.io/badge/heap-none-critical)](SPEC.md)
 [![No Floats](https://img.shields.io/badge/floats-none-critical)](SPEC.md)
-[![API Status](https://img.shields.io/badge/api-v1.0.0-brightgreen)](releases/v1.0.0.md)
+[![Release Snapshot](https://img.shields.io/badge/release%20snapshot-v1.0.0-blue)](releases/v1.0.0.md)
 [![Security](https://img.shields.io/badge/security-policy-brightgreen)](SECURITY.md)
 [![Coverage](https://codecov.io/gh/Vanderhell/loxbudget/graph/badge.svg)](https://codecov.io/gh/Vanderhell/loxbudget)
 
@@ -59,7 +59,12 @@ Current development line: `Unreleased`
 
 Historical release: `v1.0.0`
 
-The public API follows semver stability expectations starting with `v1.0.0`. Ongoing work is focused on compatibility, documentation cleanup, and platform validation.
+Historical release notes:
+
+- `v1.0.0-rc1` is a historical release-candidate snapshot.
+- `v1.0.0` is the historical first stable release snapshot.
+
+The public API follows semver stability expectations starting with `v1.0.0`.
 The project does not claim production readiness or safety certification in the README.
 
 ## Quick start

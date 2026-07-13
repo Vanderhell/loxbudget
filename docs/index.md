@@ -2,6 +2,9 @@
 
 This folder contains user-facing documentation for `loxbudget`.
 
+Current line: `Unreleased`.
+Historical snapshots: `releases/v1.0.0-rc1.md` and `releases/v1.0.0.md`.
+
 ## Contents
 
 - [Getting started](getting_started.md) - build, tests, single-header

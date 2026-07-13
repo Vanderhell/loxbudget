@@ -27,6 +27,29 @@ Example:
 #include "loxbudget.h"
 ```
 
+## Quickstart
+
+This example is only valid if every status check succeeds. If one of the setup calls fails, stop there and do not trust the later decision result.
+
+```c
+#include "loxbudget.h"
+
+int main(void) {
+  static uint32_t storage[(LOXBUDGET_REQUIRED_SIZE(2, 2, 0) + 3u) / 4u];
+  loxbudget_t b;
+  loxbudget_decision_t d;
+  loxbudget_op_profile_t p = loxbudget_op_profile_default(0);
+
+  if (loxbudget_init_simple(&b, storage, sizeof(storage), 2, 2) != LOXBUDGET_OK) return 2;
+  if (loxbudget_set_resource(&b, 0, 10, LOXBUDGET_RES_REUSABLE) != LOXBUDGET_OK) return 3;
+  if (loxbudget_register_op(&b, &p) != LOXBUDGET_OK) return 4;
+  if (loxbudget_op_set_need(&b, 0, 0, 5) != LOXBUDGET_OK) return 5;
+  if (loxbudget_check(&b, 0, &d) != LOXBUDGET_OK) return 6;
+
+  return (d.action == LOXBUDGET_ALLOW_FULL) ? 0 : 1;
+}
+```
+
 ## Tests
 
 With CMake, the repo builds test executables such as:
