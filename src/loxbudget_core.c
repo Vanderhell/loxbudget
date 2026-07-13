@@ -621,6 +621,33 @@ static loxbudget_bool_t lb__rate_roll_and_check_(lb__rate_window_t* w, uint32_t 
 #endif
 }
 
+static void lb__rate_commit_(lb__rate_window_t* w, uint32_t now_ms, uint32_t amount) {
+#if LOXBUDGET_RATE_IMPL == LOXBUDGET_RATE_IMPL_TOKEN_BUCKET
+  if (w->limit == 0u || w->window_duration_ms == 0u) { return; }
+  /* Refill as in check, then consume tokens. */
+  (void)lb__rate_roll_and_check_(w, now_ms, 0u);
+  {
+    const uint64_t need = ((uint64_t)amount) << 16;
+    if ((uint64_t)w->consumed >= need) {
+      w->consumed = (uint32_t)((uint64_t)w->consumed - need);
+    } else {
+      w->consumed = 0u;
+    }
+  }
+#else
+  if (w->limit == 0u || w->window_duration_ms == 0u) { return; }
+  if ((uint32_t)(now_ms - w->window_start_ms) >= w->window_duration_ms) {
+    w->window_start_ms = now_ms;
+    w->consumed = 0u;
+  }
+  if (0xFFFFFFFFu - w->consumed < amount) {
+    w->consumed = 0xFFFFFFFFu;
+  } else {
+    w->consumed += amount;
+  }
+#endif
+}
+
 loxbudget_status_t loxbudget_get_burn_rate(const loxbudget_t* budget, loxbudget_resource_id_t res,
                                            loxbudget_burn_rate_t* out) {
   loxbudget_status_t st = loxbudget_validate_budget_(budget);
@@ -1099,11 +1126,11 @@ loxbudget_status_t loxbudget_check(loxbudget_t* budget, loxbudget_op_id_t op,
   return LOXBUDGET_OK;
 }
 
-static loxbudget_status_t
-loxbudget_enter_can_commit_(const loxbudget_t* budget, loxbudget_op_id_t op,
-                            const loxbudget_op_profile_t** out_profile,
-                            const loxbudget_need_t** out_list,
-                            uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES]) {
+static loxbudget_status_t loxbudget_enter_can_commit_(const loxbudget_t* budget,
+                                                      loxbudget_op_id_t op,
+                                                      const loxbudget_op_profile_t** out_profile,
+                                                      const loxbudget_need_t** out_list,
+                                                      uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES]) {
   const loxbudget_op_profile_t* p = loxbudget_profile_c_(budget, op);
   if (p == NULL) { return LOXBUDGET_ERR_BAD_STATE; }
 
@@ -1279,6 +1306,12 @@ loxbudget_status_t loxbudget_enter(loxbudget_t* budget, loxbudget_op_id_t op,
                 }
               }
             }
+            {
+              uint8_t wi;
+              for (wi = 0u; wi < 4u; wi++) {
+                lb__rate_commit_(&rs->windows[wi], now_ms, (uint32_t)n.amount);
+              }
+            }
             if (0xFFFFFFFFu - rs->consumed_lifetime < (uint32_t)n.amount) {
               rs->consumed_lifetime = 0xFFFFFFFFu;
             } else {
@@ -1322,9 +1355,9 @@ loxbudget_status_t loxbudget_leave(loxbudget_t* budget, loxbudget_lease_t lease)
       return LOXBUDGET_ERR_BAD_STATE;
     }
 
-    const loxbudget_need_t* list =
-        &loxbudget_needs_c_(budget)[(uint32_t)slots[lease.id].acquired_op *
-                                    LOXBUDGET_MAX_NEEDS_PER_OP];
+    const loxbudget_need_t* list = &loxbudget_needs_c_(budget)
+                                        [(uint32_t)slots[lease.id].acquired_op *
+                                         LOXBUDGET_MAX_NEEDS_PER_OP];
     uint8_t i;
     for (i = 0u; i < LOXBUDGET_MAX_NEEDS_PER_OP; i++) {
       const loxbudget_need_t n = list[i];
