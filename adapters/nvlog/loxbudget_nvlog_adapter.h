@@ -24,7 +24,7 @@ typedef struct {
   uint8_t min_severity;
 } loxbudget_nvlog_ctx_t;
 
-loxbudget_status_t loxbudget_nvlog_attach(loxbudget_t* budget, nvlog_t* log, uint8_t min_severity,
-                                          loxbudget_nvlog_ctx_t* ctx);
+loxbudget_status_t loxbudget_nvlog_attach(loxbudget_t* budget, nvlog_t* log,
+                                          uint8_t min_severity, loxbudget_nvlog_ctx_t* ctx);
 
 #endif
