@@ -192,9 +192,8 @@ static uint16_t loxbudget_lease_cookie_for_(const loxbudget_t* budget, uint16_t 
 }
 
 static uint16_t loxbudget_lease_generation_next_(uint16_t current) {
-  uint16_t next = (uint16_t)(current + 1u);
-  if (next == 0u) { next = 1u; }
-  return next;
+  if (current == UINT16_MAX) { return 1u; }
+  return (uint16_t)(current + 1u);
 }
 
 static uint16_t loxbudget_available_u16_(uint16_t limit, uint16_t used, uint16_t reserved) {
@@ -618,33 +617,6 @@ static loxbudget_bool_t lb__rate_roll_and_check_(lb__rate_window_t* w, uint32_t 
   if (w->consumed > w->limit) { return LOXBUDGET_FALSE; }
   if (amount > (w->limit - w->consumed)) { return LOXBUDGET_FALSE; }
   return LOXBUDGET_TRUE;
-#endif
-}
-
-static void lb__rate_commit_(lb__rate_window_t* w, uint32_t now_ms, uint32_t amount) {
-#if LOXBUDGET_RATE_IMPL == LOXBUDGET_RATE_IMPL_TOKEN_BUCKET
-  if (w->limit == 0u || w->window_duration_ms == 0u) { return; }
-  /* Refill as in check, then consume tokens. */
-  (void)lb__rate_roll_and_check_(w, now_ms, 0u);
-  {
-    const uint64_t need = ((uint64_t)amount) << 16;
-    if ((uint64_t)w->consumed >= need) {
-      w->consumed = (uint32_t)((uint64_t)w->consumed - need);
-    } else {
-      w->consumed = 0u;
-    }
-  }
-#else
-  if (w->limit == 0u || w->window_duration_ms == 0u) { return; }
-  if ((uint32_t)(now_ms - w->window_start_ms) >= w->window_duration_ms) {
-    w->window_start_ms = now_ms;
-    w->consumed = 0u;
-  }
-  if (0xFFFFFFFFu - w->consumed < amount) {
-    w->consumed = 0xFFFFFFFFu;
-  } else {
-    w->consumed += amount;
-  }
 #endif
 }
 
@@ -1126,7 +1098,7 @@ loxbudget_status_t loxbudget_check(loxbudget_t* budget, loxbudget_op_id_t op,
   return LOXBUDGET_OK;
 }
 
-static loxbudget_status_t loxbudget_enter_can_commit_(loxbudget_t* budget, loxbudget_op_id_t op,
+static loxbudget_status_t loxbudget_enter_can_commit_(const loxbudget_t* budget, loxbudget_op_id_t op,
                                                       const loxbudget_op_profile_t** out_profile,
                                                       const loxbudget_need_t** out_list,
                                                       uint16_t need_per_res[LOXBUDGET_MAX_RESOURCES]) {
