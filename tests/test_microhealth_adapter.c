@@ -1,7 +1,6 @@
 #include "loxbudget.h"
 #include "loxbudget_microhealth_adapter.h"
 
-#include <assert.h>
 #include <string.h>
 
 struct microhealth_t {
@@ -43,24 +42,27 @@ int main(void) {
   t.critical_pct = 80;
   t.survival_pct = 95;
 
-  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  if (loxbudget_init(&b, storage32, sizeof(storage32), &cfg) != LOXBUDGET_OK) { return 1; }
 
   h.pct = 10;
-  assert(loxbudget_microhealth_attach(&b, &h, &t, &ctx) == LOXBUDGET_OK);
-  assert(loxbudget_get_pressure(&b) == LOXBUDGET_PRESSURE_NORMAL);
+  if (loxbudget_microhealth_attach(&b, &h, &t, &ctx) != LOXBUDGET_OK) { return 1; }
+  if (loxbudget_get_pressure(&b) != LOXBUDGET_PRESSURE_NORMAL) { return 1; }
+  void (*cb)(void*) = h.cb;
+  void* user = h.user;
+  if (cb == NULL) { return 1; }
 
   h.pct = 70;
-  h.cb(h.user);
-  assert(loxbudget_get_pressure(&b) == LOXBUDGET_PRESSURE_ELEVATED);
+  cb(user);
+  if (loxbudget_get_pressure(&b) != LOXBUDGET_PRESSURE_ELEVATED) { return 1; }
 
   h.pct = 90;
-  h.cb(h.user);
-  assert(loxbudget_get_pressure(&b) == LOXBUDGET_PRESSURE_CRITICAL);
+  cb(user);
+  if (loxbudget_get_pressure(&b) != LOXBUDGET_PRESSURE_CRITICAL) { return 1; }
 
   h.pct = 99;
-  h.cb(h.user);
-  assert(loxbudget_get_pressure(&b) == LOXBUDGET_PRESSURE_SURVIVAL);
+  cb(user);
+  if (loxbudget_get_pressure(&b) != LOXBUDGET_PRESSURE_SURVIVAL) { return 1; }
 
-  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+  if (loxbudget_deinit(&b) != LOXBUDGET_OK) { return 1; }
   return 0;
 }

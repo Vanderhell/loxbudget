@@ -6,6 +6,8 @@ on:
       - "v*"
 
 jobs:
+  # Packaging-only release workflow. It publishes artifacts but does not certify
+  # production readiness or safety.
   build-assets:
     runs-on: ubuntu-latest
     permissions:
@@ -20,4 +22,3 @@ jobs:
           files: |
             loxbudget.h
             SHA256SUMS
-

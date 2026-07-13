@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows semantic versioning once `v1.0.0` is released.
 
+Status note:
+
+- `Unreleased` is the current work-in-progress line.
+- `1.0.0` and `1.0.0-rc1` are historical release snapshots.
+- This file is a change log, not a certification record.
+
 ## [Unreleased]
 
 ### Added
@@ -14,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Tightened CI and release-handoff documentation for downstream consumers.
 - Added CMake install/export support and `ctest` registration for packaged verification.
+- Split historical release notes from the current `Unreleased` documentation line.
 
 ## [1.0.0] - 2026-05-15
 

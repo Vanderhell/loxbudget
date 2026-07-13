@@ -2,6 +2,14 @@
 
 This document summarizes the public API declared in `include/loxbudget.h`.
 
+It is a summary of the current interface, not a certification statement.
+
+## Status
+
+- VERIFIED: the public API exists in `include/loxbudget.h` and is exercised by the repository test suite.
+- CONFIGURED: optional features can be compiled out, and permissive HAL defaults exist for host tests / bring-up.
+- NOT VERIFIED: production readiness, safety certification, or blanket platform support without a platform-specific porting review.
+
 ## Contract (what you can rely on)
 
 - Deterministic decisions: `check/enter/leave` do not consult hidden global state (all state lives in the `loxbudget_t` instance).
@@ -146,3 +154,4 @@ Callback helper:
 Notes:
 
 - If you do not override the weak symbols, the defaults are permissive (intended for host tests / bring-up, not a hardened production platform).
+- `loxbudget_hal_default_permissive()` is a configured convenience path, not evidence of production hardening.

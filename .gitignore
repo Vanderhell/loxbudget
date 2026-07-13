@@ -22,3 +22,9 @@ single_header/
 *.tmp
 /build-wsl
 /prompts
+/build-wsl-clang-debug
+/build-wsl-gcc-debug
+/build-wsl-gcc-release
+/build-wsl-clang-release
+/build-wsl-docs-debug
+/build-wsl-docs-release

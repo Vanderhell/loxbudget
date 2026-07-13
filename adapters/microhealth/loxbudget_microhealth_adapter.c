@@ -10,8 +10,14 @@ static loxbudget_pressure_t lb__mh_map_(const loxbudget_pressure_thresholds_t* t
 static void lb__mh_on_change_(void* user) {
   loxbudget_microhealth_ctx_t* ctx = (loxbudget_microhealth_ctx_t*)user;
   if (ctx == NULL || ctx->budget == NULL || ctx->health == NULL) return;
-  const uint16_t pct = microhealth_pressure_pct(ctx->health);
-  (void)loxbudget_set_pressure(ctx->budget, lb__mh_map_(&ctx->thresholds, pct));
+
+  /* Snapshot the inputs before making any external calls. */
+  loxbudget_t* budget = ctx->budget;
+  microhealth_t* health = ctx->health;
+  const loxbudget_pressure_thresholds_t thresholds = ctx->thresholds;
+  const uint16_t pct = microhealth_pressure_pct(health);
+
+  (void)loxbudget_set_pressure(budget, lb__mh_map_(&thresholds, pct));
 }
 
 loxbudget_status_t loxbudget_microhealth_attach(loxbudget_t* budget, microhealth_t* health,
@@ -25,6 +31,5 @@ loxbudget_status_t loxbudget_microhealth_attach(loxbudget_t* budget, microhealth
   ctx->thresholds = *t;
 
   microhealth_subscribe(health, &lb__mh_on_change_, ctx);
-  lb__mh_on_change_(ctx);
   return LOXBUDGET_OK;
 }

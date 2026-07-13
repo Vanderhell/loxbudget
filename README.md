@@ -55,9 +55,12 @@ Evaluators almost always ask "why not X?". This table is the short, practical an
 
 ## Release status
 
-Current release: `v1.0.0`
+Current development line: `Unreleased`
+
+Historical release: `v1.0.0`
 
 The public API follows semver stability expectations starting with `v1.0.0`. Ongoing work is focused on compatibility, documentation cleanup, and platform validation.
+The project does not claim production readiness or safety certification in the README.
 
 ## Quick start
 

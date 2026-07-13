@@ -2,7 +2,13 @@
 
 This repository is structured for maintainable delivery rather than a one-off code drop.
 
-## Verify before handoff
+## Status
+
+- VERIFIED: repository builds and test commands are wired into the docs and CI.
+- CONFIGURED: release packaging, CMake install/export, and single-header generation paths exist.
+- NOT VERIFIED: production readiness, safety certification, or platform-agnostic hardware evidence.
+
+## Verify Before Handoff
 
 - `make test`
 - `cmake -S . -B build && cmake --build build`
@@ -15,6 +21,7 @@ This repository is structured for maintainable delivery rather than a one-off co
 - Ensure release notes exist in `releases/<tag>.md`
 - Push a `v*` tag to trigger `.github/workflows/release.yml`
 - The release workflow publishes `single_header/loxbudget.h` as the primary packaged artifact
+- The release workflow packages artifacts only; it does not certify production readiness or safety.
 
 ## Consumer-facing artifacts
 

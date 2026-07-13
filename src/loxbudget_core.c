@@ -1262,7 +1262,6 @@ loxbudget_status_t loxbudget_enter(loxbudget_t* budget, loxbudget_op_id_t op,
 
     /* Apply all mutations. */
     {
-      const uint32_t now_ms = loxbudget_hal_now_ms_(budget);
       uint8_t i2;
       for (i2 = 0u; i2 < LOXBUDGET_MAX_NEEDS_PER_OP; i2++) {
         const loxbudget_need_t n = list[i2];
@@ -1277,6 +1276,7 @@ loxbudget_status_t loxbudget_enter(loxbudget_t* budget, loxbudget_op_id_t op,
 
 #if LOXBUDGET_ENABLE_RATE_WINDOWS
           if ((p->flags & LOXBUDGET_OPF_BYPASS_RATE_LIMIT) == 0u) {
+            const uint32_t now_ms = loxbudget_hal_now_ms_(budget);
             lb__rate_state_t* rs = &lb__rate_state_(budget)[n.resource];
             if (rs->limit_lifetime != 0u) {
               if (rs->consumed_lifetime > rs->limit_lifetime ||

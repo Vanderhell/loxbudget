@@ -2,6 +2,12 @@
 
 Adapters are optional integration modules. They are separate translation units and never required by core `loxbudget`.
 
+Status note:
+
+- VERIFIED: the repository includes adapter headers, implementations, and tests.
+- CONFIGURED: each adapter is wired for host-side integration tests.
+- NOT VERIFIED: adapter presence by itself does not imply production readiness, safety certification, or platform suitability.
+
 ## How to use an adapter
 
 - Include the adapter header (for example `adapters/nvlog/loxbudget_nvlog_adapter.h`).
