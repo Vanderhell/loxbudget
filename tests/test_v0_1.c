@@ -1096,6 +1096,76 @@ static void test_calibration_outlier_detection(void) {
   assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
 }
 
+static void test_calibration_short_batches(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_op_profile_t p = profile_allow_(0);
+  loxbudget_sample_t s;
+  loxbudget_suggested_profile_t out;
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  memset(&s, 0, sizeof(s));
+  for (uint32_t count = 1u; count <= 4u; count++) {
+    assert(loxbudget_calibrate_begin(&b, 0, count) == LOXBUDGET_OK);
+    for (uint32_t i = 1u; i <= count; i++) {
+      s.ram_used = (uint16_t)(100u * i);
+      s.duration_us = 100000u * i;
+      assert(loxbudget_calibrate_sample(&b, 0, &s) == LOXBUDGET_OK);
+    }
+    assert(loxbudget_calibrate_end(&b, 0, &out) == LOXBUDGET_OK);
+    assert(out.ram_p50 == (uint16_t)(100u * ((count + 1u) / 2u)));
+    assert(out.ram_p95 == 100u * count && out.ram_p99 == 100u * count);
+    assert(out.duration_p95_us == 100000u * count && out.duration_p99_us == 100000u * count);
+  }
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_calibration_long_run(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_op_profile_t p = profile_allow_(0);
+  loxbudget_sample_t s = {0};
+  loxbudget_suggested_profile_t out;
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_calibrate_begin(&b, 0, 40000u) == LOXBUDGET_OK);
+  for (uint32_t i = 0u; i < 40000u; i++) {
+    s.ram_used = (uint16_t)(100u + i % 1000u);
+    s.duration_us = 70000u + (i % 1000u) * 50u;
+    assert(loxbudget_calibrate_sample(&b, 0, &s) == LOXBUDGET_OK);
+  }
+  assert(loxbudget_calibrate_end(&b, 0, &out) == LOXBUDGET_OK);
+  assert(out.sample_count == 40000u);
+  assert(out.duration_p95_us >= 110000u && out.duration_p95_us <= out.duration_max_us);
+  assert(out.duration_p99_us >= 115000u && out.duration_p99_us <= out.duration_max_us);
+  assert(out.ram_p99 >= 1000u && out.ram_p99 <= out.ram_max);
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
+static void test_calibration_saturating_limits(void) {
+  loxbudget_t b;
+  loxbudget_config_t cfg = cfg_default_();
+  static uint32_t storage32[LOXBUDGET_REQUIRED_SIZE(4, 8, 0) / 4u];
+  loxbudget_op_profile_t p = profile_allow_(0);
+  loxbudget_sample_t s = {0};
+  loxbudget_suggested_profile_t out;
+  assert(loxbudget_init(&b, storage32, sizeof(storage32), &cfg) == LOXBUDGET_OK);
+  assert(loxbudget_register_op(&b, &p) == LOXBUDGET_OK);
+  assert(loxbudget_calibrate_begin(&b, 0, 6u) == LOXBUDGET_OK);
+  s.ram_used = UINT16_MAX;
+  s.duration_us = UINT32_MAX;
+  for (uint32_t i = 0u; i < 6u; i++) {
+    assert(loxbudget_calibrate_sample(&b, 0, &s) == LOXBUDGET_OK);
+  }
+  assert(loxbudget_calibrate_end(&b, 0, &out) == LOXBUDGET_OK);
+  assert(out.ram_p99 == UINT16_MAX && out.duration_p99_us == UINT32_MAX);
+  assert(out.suggested_ram_limit == UINT16_MAX);
+  assert(out.suggested_time_limit_us == UINT32_MAX);
+  assert(loxbudget_deinit(&b) == LOXBUDGET_OK);
+}
+
 static void test_calibration_no_double_begin(void) {
   loxbudget_t b;
   loxbudget_config_t cfg = cfg_default_();
@@ -1162,6 +1232,9 @@ int main(void) {
   test_calibration_basic();
   test_calibration_p99_accuracy_uniform();
   test_calibration_outlier_detection();
+  test_calibration_short_batches();
+  test_calibration_long_run();
+  test_calibration_saturating_limits();
   test_calibration_no_double_begin();
 #endif
   return 0;

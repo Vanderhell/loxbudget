@@ -17,8 +17,8 @@ LOXBUDGET_STATIC_ASSERT(sizeof(lb__storage_hdr_t) == 32, "storage header size (c
 
 typedef struct {
   uint32_t marker_n[5];
-  int32_t marker_n_prime_q16[5];
-  uint32_t marker_q_q16[5];
+  uint32_t marker_q_whole[5];
+  uint16_t marker_q_frac[5];
   uint32_t dn_q16[5];
   uint32_t count;
   uint32_t initial_buffer[5];
@@ -109,76 +109,78 @@ static void lb__p2_init_(lb__p2_estimator_t* e, uint32_t p_q16) {
   e->dn_q16[4] = 0x10000u;
 }
 
-static void lb__p2_seed5_(lb__p2_estimator_t* e, uint32_t p_q16) {
+/* Split storage keeps 32-bit alignment while preserving the full uint32 sample range. */
+static uint64_t lb__p2_height_(const lb__p2_estimator_t* e, uint32_t i) {
+  return ((uint64_t)e->marker_q_whole[i] << 16) | e->marker_q_frac[i];
+}
+
+static void lb__p2_set_height_(lb__p2_estimator_t* e, uint32_t i, uint64_t q) {
+  e->marker_q_whole[i] = (uint32_t)(q >> 16);
+  e->marker_q_frac[i] = (uint16_t)q;
+}
+
+static void lb__p2_seed5_(lb__p2_estimator_t* e) {
   uint32_t s[5];
   memcpy(s, e->initial_buffer, sizeof(s));
   lb__sort5_u32_(s);
 
   for (uint32_t i = 0; i < 5u; i++) {
     e->marker_n[i] = i + 1u;
-    e->marker_q_q16[i] = s[i] << 16;
+    lb__p2_set_height_(e, i, (uint64_t)s[i] << 16);
   }
-
-  e->marker_n_prime_q16[0] = 1 << 16;
-  e->marker_n_prime_q16[1] = (int32_t)((1u << 16) + 2u * p_q16);
-  e->marker_n_prime_q16[2] = (int32_t)((1u << 16) + 4u * p_q16);
-  e->marker_n_prime_q16[3] = (int32_t)((3u << 16) + 2u * p_q16);
-  e->marker_n_prime_q16[4] = 5 << 16;
 
   e->initialized = 1u;
   e->count = 5u;
 }
 
-static uint32_t lb__p2_linear_(uint32_t qi_q16, int d, uint32_t qid_q16, uint32_t ni_d,
-                               uint32_t ni) {
-  const int64_t num = (int64_t)qi_q16 + (int64_t)d * ((int64_t)qid_q16 - (int64_t)qi_q16) /
-                                            (int64_t)((int32_t)ni_d - (int32_t)ni);
-  return (uint32_t)num;
+/* value * weight / total without overflowing the 48-bit height times 32-bit weight.
+ * weight <= total, so both products and the sum fit uint64_t. */
+static uint64_t lb__weighted_(uint64_t value, uint32_t weight, uint32_t total) {
+  return (value / total) * weight + ((value % total) * weight) / total;
 }
 
-static uint32_t lb__p2_parabolic_(const lb__p2_estimator_t* e, uint32_t i, int d) {
-  const int32_t n_im1 = (int32_t)e->marker_n[i - 1u];
-  const int32_t n_i = (int32_t)e->marker_n[i];
-  const int32_t n_ip1 = (int32_t)e->marker_n[i + 1u];
-
-  const int64_t qi = (int64_t)e->marker_q_q16[i];
-  const int64_t qim1 = (int64_t)e->marker_q_q16[i - 1u];
-  const int64_t qip1 = (int64_t)e->marker_q_q16[i + 1u];
-
-  const int32_t d_i = (int32_t)d;
-
-  /* term1 = (n_i - n_im1 + d) * (qip1 - qi) / (n_ip1 - n_i) */
-  const int64_t term1_num = (int64_t)(n_i - n_im1 + d_i) * (qip1 - qi);
-  const int64_t term1 = term1_num / (int64_t)(n_ip1 - n_i);
-
-  /* term2 = (n_ip1 - n_i - d) * (qi - qim1) / (n_i - n_im1) */
-  const int64_t term2_num = (int64_t)(n_ip1 - n_i - d_i) * (qi - qim1);
-  const int64_t term2 = term2_num / (int64_t)(n_i - n_im1);
-
-  const int64_t num = qi + (int64_t)d_i * (term1 + term2) / (int64_t)(n_ip1 - n_im1);
-  return (uint32_t)num;
+static uint64_t lb__p2_linear_(const lb__p2_estimator_t* e, uint32_t i, int d) {
+  const uint64_t qi = lb__p2_height_(e, i);
+  if (d > 0) {
+    return qi + (lb__p2_height_(e, i + 1u) - qi) / (e->marker_n[i + 1u] - e->marker_n[i]);
+  }
+  return qi - (qi - lb__p2_height_(e, i - 1u)) / (e->marker_n[i] - e->marker_n[i - 1u]);
 }
 
-static void lb__p2_add_sample_(lb__p2_estimator_t* e, uint32_t p_q16, uint32_t x) {
+static int64_t lb__p2_parabolic_(const lb__p2_estimator_t* e, uint32_t i, int d) {
+  const uint32_t left = e->marker_n[i] - e->marker_n[i - 1u];
+  const uint32_t right = e->marker_n[i + 1u] - e->marker_n[i];
+  const uint32_t total = e->marker_n[i + 1u] - e->marker_n[i - 1u];
+  const uint64_t qi = lb__p2_height_(e, i);
+  const uint64_t slope_right = (lb__p2_height_(e, i + 1u) - qi) / right;
+  const uint64_t slope_left = (qi - lb__p2_height_(e, i - 1u)) / left;
+  const uint32_t w_right = d > 0 ? left + 1u : left - 1u;
+  const uint32_t w_left = d > 0 ? right - 1u : right + 1u;
+  const uint64_t shift =
+      lb__weighted_(slope_right, w_right, total) + lb__weighted_(slope_left, w_left, total);
+  return d > 0 ? (int64_t)qi + (int64_t)shift : (int64_t)qi - (int64_t)shift;
+}
+
+static void lb__p2_add_sample_(lb__p2_estimator_t* e, uint32_t x) {
   if (e->initialized == 0u) {
     e->initial_buffer[e->count++] = x;
-    if (e->count == 5u) { lb__p2_seed5_(e, p_q16); }
+    if (e->count == 5u) { lb__p2_seed5_(e); }
     return;
   }
 
-  const uint32_t x_q16 = x << 16;
+  const uint64_t x_q16 = (uint64_t)x << 16;
 
   /* Find cell k. */
   uint32_t k = 0u;
-  if (x_q16 < e->marker_q_q16[0]) {
-    e->marker_q_q16[0] = x_q16;
+  if (x_q16 < lb__p2_height_(e, 0u)) {
+    lb__p2_set_height_(e, 0u, x_q16);
     k = 0u;
-  } else if (x_q16 >= e->marker_q_q16[4]) {
-    e->marker_q_q16[4] = x_q16;
+  } else if (x_q16 >= lb__p2_height_(e, 4u)) {
+    lb__p2_set_height_(e, 4u, x_q16);
     k = 3u;
   } else {
     for (uint32_t i = 0u; i < 4u; i++) {
-      if (e->marker_q_q16[i] <= x_q16 && x_q16 < e->marker_q_q16[i + 1u]) {
+      if (lb__p2_height_(e, i) <= x_q16 && x_q16 < lb__p2_height_(e, i + 1u)) {
         k = i;
         break;
       }
@@ -188,47 +190,53 @@ static void lb__p2_add_sample_(lb__p2_estimator_t* e, uint32_t p_q16, uint32_t x
   for (uint32_t i = k + 1u; i < 5u; i++) {
     e->marker_n[i]++;
   }
-  for (uint32_t i = 0u; i < 5u; i++) {
-    e->marker_n_prime_q16[i] += (int32_t)e->dn_q16[i];
-  }
   e->count++;
 
   for (uint32_t i = 1u; i <= 3u; i++) {
-    const int32_t n_q16 = (int32_t)(e->marker_n[i] << 16);
-    const int32_t delta_q16 = e->marker_n_prime_q16[i] - n_q16;
+    const uint64_t n_q16 = (uint64_t)e->marker_n[i] << 16;
+    const uint64_t desired_q16 = UINT64_C(65536) + (uint64_t)(e->count - 1u) * e->dn_q16[i];
+    const int64_t delta_q16 = (int64_t)desired_q16 - (int64_t)n_q16;
     int d = 0;
-    if (delta_q16 >= (1 << 16) && (e->marker_n[i + 1u] - e->marker_n[i]) > 1u) {
+    if (delta_q16 >= INT64_C(65536) && (e->marker_n[i + 1u] - e->marker_n[i]) > 1u) {
       d = 1;
-    } else if (delta_q16 <= -(1 << 16) && (e->marker_n[i] - e->marker_n[i - 1u]) > 1u) {
+    } else if (delta_q16 <= -INT64_C(65536) && (e->marker_n[i] - e->marker_n[i - 1u]) > 1u) {
       d = -1;
     }
     if (d == 0) { continue; }
 
-    const uint32_t q_new = lb__p2_parabolic_(e, i, d);
-    const uint32_t q_lo = e->marker_q_q16[i - 1u];
-    const uint32_t q_hi = e->marker_q_q16[i + 1u];
+    const int64_t q_new = lb__p2_parabolic_(e, i, d);
+    const int64_t q_lo = (int64_t)lb__p2_height_(e, i - 1u);
+    const int64_t q_hi = (int64_t)lb__p2_height_(e, i + 1u);
     if (q_new > q_lo && q_new < q_hi) {
-      e->marker_q_q16[i] = q_new;
+      lb__p2_set_height_(e, i, (uint64_t)q_new);
     } else {
-      /* Linear fallback. */
-      const uint32_t qid = e->marker_q_q16[(uint32_t)((int)i + d)];
-      const uint32_t nid = e->marker_n[(uint32_t)((int)i + d)];
-      e->marker_q_q16[i] = lb__p2_linear_(e->marker_q_q16[i], d, qid, nid, e->marker_n[i]);
+      lb__p2_set_height_(e, i, lb__p2_linear_(e, i, d));
     }
-    e->marker_n[i] = (uint32_t)((int32_t)e->marker_n[i] + (int32_t)d);
+    if (d > 0) e->marker_n[i]++;
+    else
+      e->marker_n[i]--;
   }
 }
 
-static uint32_t lb__p2_get_q_q16_(const lb__p2_estimator_t* e) {
+static uint64_t lb__p2_get_q_q16_(const lb__p2_estimator_t* e) {
   if (e->initialized == 0u) {
-    if (e->count == 0u) { return 0u; }
-    /* Median of buffered samples as a rough fallback. */
-    uint32_t s[5] = {0};
+    if (e->count == 0u) return 0u;
+    /* Nearest-rank percentile of actual buffered samples, not unused zeros. */
+    uint32_t s[5];
     memcpy(s, e->initial_buffer, e->count * sizeof(uint32_t));
-    lb__sort5_u32_(s);
-    return s[e->count / 2u] << 16;
+    for (uint32_t i = 1u; i < e->count; i++) {
+      const uint32_t x = s[i];
+      uint32_t j = i;
+      while (j > 0u && s[j - 1u] > x) {
+        s[j] = s[j - 1u];
+        j--;
+      }
+      s[j] = x;
+    }
+    const uint32_t rank = (e->count * e->dn_q16[2] + UINT32_C(65535)) >> 16;
+    return (uint64_t)s[rank == 0u ? 0u : rank - 1u] << 16;
   }
-  return e->marker_q_q16[2];
+  return lb__p2_height_(e, 2u);
 }
 
 static void lb__calib_compute_suggested_(const lb__calib_state_t* s,
@@ -238,22 +246,24 @@ static void lb__calib_compute_suggested_(const lb__calib_state_t* s,
   out->ram_p95 = (uint16_t)(lb__p2_get_q_q16_(&s->ram_p95) >> 16);
   out->ram_p99 = (uint16_t)(lb__p2_get_q_q16_(&s->ram_p99) >> 16);
   out->ram_max = s->ram_max;
-  out->duration_p95_us = (lb__p2_get_q_q16_(&s->dur_p95) >> 16);
-  out->duration_p99_us = (lb__p2_get_q_q16_(&s->dur_p99) >> 16);
+  out->duration_p95_us = (uint32_t)(lb__p2_get_q_q16_(&s->dur_p95) >> 16);
+  out->duration_p99_us = (uint32_t)(lb__p2_get_q_q16_(&s->dur_p99) >> 16);
   out->duration_max_us = s->dur_max_us;
   out->outlier_count = s->outlier_count;
   out->sample_count = s->sample_count;
 
   /* Suggested limits (SPEC.md §14, integer-only). */
   {
-    const uint16_t p99_plus = (uint16_t)(out->ram_p99 + 32u);
-    const uint16_t max_plus5pct = (uint16_t)(((uint32_t)out->ram_max * 105u) / 100u);
-    out->suggested_ram_limit = (p99_plus > max_plus5pct) ? p99_plus : max_plus5pct;
+    const uint32_t p99_plus = (uint32_t)out->ram_p99 + 32u;
+    const uint32_t max_plus5pct = ((uint32_t)out->ram_max * 105u) / 100u;
+    const uint32_t limit = p99_plus > max_plus5pct ? p99_plus : max_plus5pct;
+    out->suggested_ram_limit = limit > UINT16_MAX ? UINT16_MAX : (uint16_t)limit;
   }
   {
-    const uint32_t p99_plus = out->duration_p99_us + 500u;
-    const uint32_t max_plus10pct = (out->duration_max_us * 110u) / 100u;
-    out->suggested_time_limit_us = (p99_plus > max_plus10pct) ? p99_plus : max_plus10pct;
+    const uint64_t p99_plus = (uint64_t)out->duration_p99_us + 500u;
+    const uint64_t max_plus10pct = ((uint64_t)out->duration_max_us * 110u) / 100u;
+    const uint64_t limit = p99_plus > max_plus10pct ? p99_plus : max_plus10pct;
+    out->suggested_time_limit_us = limit > UINT32_MAX ? UINT32_MAX : (uint32_t)limit;
   }
 }
 
@@ -294,6 +304,7 @@ loxbudget_status_t loxbudget_calibrate_sample(loxbudget_t* budget, loxbudget_op_
   lb__calib_state_t* s = &lb__calib_slots_(budget)[op].s;
   if (s->active == 0u || s->op_id != op) return LOXBUDGET_ERR_BAD_STATE;
 
+  if (s->sample_count == UINT32_MAX) return LOXBUDGET_ERR_OVERFLOW;
   s->sample_count++;
   if (sample->ram_used > s->ram_max) s->ram_max = sample->ram_used;
   if (sample->duration_us > s->dur_max_us) s->dur_max_us = sample->duration_us;
@@ -301,27 +312,29 @@ loxbudget_status_t loxbudget_calibrate_sample(loxbudget_t* budget, loxbudget_op_
   /* Capture a stable baseline after the first 500 samples (SPEC.md §14). */
   if (s->sample_count == 500u) { s->ram_max_at_500 = s->ram_max; }
 
-  lb__p2_add_sample_(&s->ram_p50, 0x8000u, (uint32_t)sample->ram_used);
-  lb__p2_add_sample_(&s->ram_p95, 0xF333u, (uint32_t)sample->ram_used);
-  lb__p2_add_sample_(&s->ram_p99, 0xFD70u, (uint32_t)sample->ram_used);
+  lb__p2_add_sample_(&s->ram_p50, (uint32_t)sample->ram_used);
+  lb__p2_add_sample_(&s->ram_p95, (uint32_t)sample->ram_used);
+  lb__p2_add_sample_(&s->ram_p99, (uint32_t)sample->ram_used);
 
   /* Outlier detection (SPEC.md §14):
    *   sample > p99 * 1.5
    *   OR (after sample 500) sample > max_at_500 * 1.2
    */
   {
-    const uint32_t p99 = lb__p2_get_q_q16_(&s->ram_p99);
+    const uint64_t p99 = lb__p2_get_q_q16_(&s->ram_p99);
     const uint64_t x_q16 = (uint64_t)sample->ram_used << 16;
     if (x_q16 > (uint64_t)p99 + (p99 >> 1)) {
-      s->outlier_count++;
+      if (s->outlier_count < UINT16_MAX) s->outlier_count++;
     } else if (s->sample_count > 500u && s->ram_max_at_500 != 0u) {
       const uint32_t thr = (uint32_t)(((uint32_t)s->ram_max_at_500 * 12u) / 10u);
-      if (sample->ram_used > thr) { s->outlier_count++; }
+      if (sample->ram_used > thr) {
+        if (s->outlier_count < UINT16_MAX) s->outlier_count++;
+      }
     }
   }
 
-  lb__p2_add_sample_(&s->dur_p95, 0xF333u, sample->duration_us);
-  lb__p2_add_sample_(&s->dur_p99, 0xFD70u, sample->duration_us);
+  lb__p2_add_sample_(&s->dur_p95, sample->duration_us);
+  lb__p2_add_sample_(&s->dur_p99, sample->duration_us);
 
   return LOXBUDGET_OK;
 }
